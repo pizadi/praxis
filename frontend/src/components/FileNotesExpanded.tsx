@@ -31,7 +31,7 @@ export default function FileNotesExpanded({ file }: { file: Attachment }) {
     onSuccess: async () => {
       message.success('ذخیره شد')
       setEditing(false)
-      await qc.invalidateQueries({ queryKey: ['appointment-files'] })
+      await qc.invalidateQueries({ queryKey: ['visit-files'] })
       await qc.invalidateQueries({ queryKey: ['patient-files'] })
     },
     onError: (err) => message.error(apiError(err).message),

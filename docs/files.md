@@ -30,6 +30,14 @@ artifact) — NOT note-only.
 | Download | `GET /files/{id}/download` | `files.read` |
 | Soft delete | `DELETE /files/{id}` | `files.delete` |
 
+- **Manual creation timestamp** (1.4.6): both create routes accept an
+  optional `created_at` (form field on the multipart route, JSON field on
+  the note route) — absent means "now". Naive values are read in the app
+  timezone; future timestamps are allowed. The same-day visit filter
+  (`?date=`) buckets by this timestamp, so backdating a file makes it
+  appear on that visit's day. Adding a file from the appointment's
+  «فایل‌های این روز» tab pre-fills the appointment's time.
+
 - **Attach/replace content**: a note-only row gains a file, a `missing_file`
   row is repaired, an existing file is replaced — description/notes are
   preserved, `missing_file` clears, and the action is audited. The

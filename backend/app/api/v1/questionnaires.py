@@ -21,7 +21,7 @@ from app.api.deps import require_perm
 from app.api.pagination import Page, clamp_limit_offset, paginate, paginate_rows
 from app.core.errors import BusinessRuleError, ConflictError, NotFoundError
 from app.core.tokens import utc_now
-from app.db.session import get_db
+from app.db.session import APP_TZ, get_db
 from app.models import Patient, QuestionnaireResponse, QuestionnaireTemplate, User
 from app.schemas import (
     FormulaValidationIn,
@@ -419,6 +419,18 @@ async def create_response(
         template_id=body.template_id,
         answers_json=json.dumps(body.answers, ensure_ascii=False, sort_keys=True),
         created_by_id=actor.id,
+        # naive values are read in the app timezone (UI sends an offset)
+        **(
+            {
+                "created_at": (
+                    body.created_at
+                    if body.created_at.tzinfo is not None
+                    else body.created_at.replace(tzinfo=APP_TZ)
+                )
+            }
+            if body.created_at is not None
+            else {}
+        ),
     )
     db.add(r)
     await db.commit()

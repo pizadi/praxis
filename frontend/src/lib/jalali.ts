@@ -30,6 +30,20 @@ export function formatJalali(iso: string, withTime = false): string {
   return withTime ? j.format('YYYY/MM/DD HH:mm') : j.format('YYYY/MM/DD')
 }
 
+/** Browser-local ISO datetime with timezone offset — the format
+ * JalaliDateTimePicker emits and the API accepts as a timestamptz.
+ * Defaults to now. */
+export function toLocalIso(d: Date = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, '0')
+  const tz = -d.getTimezoneOffset()
+  const sign = tz >= 0 ? '+' : '-'
+  const abs = Math.abs(tz)
+  return (
+    `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}` +
+    `T${p(d.getHours())}:${p(d.getMinutes())}:00${sign}${p(Math.floor(abs / 60))}:${p(abs % 60)}`
+  )
+}
+
 export function formatJalaliTime(iso: string): string {
   const d = dayjs(iso)
   return d.calendar('jalali').locale('fa').format('HH:mm')

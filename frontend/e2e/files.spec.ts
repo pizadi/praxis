@@ -44,4 +44,22 @@ test.describe('files (patient-level)', () => {
     await page.locator('.ant-table-row', { hasText: 'یادداشت بدون فایل' }).click()
     await expect(page.locator('.ant-card:has-text("همه فایل‌ها") button:has-text("دانلود")')).toHaveCount(0)
   })
+
+  test('soft-delete a file from the sidebar row', async ({ page }) => {
+    const patient = await apiPatient('1500000053')
+    await login(page)
+    await page.goto(`/#/patients/${patient.id}`)
+    await page.click('.ant-segmented-item:has-text("همه فایل‌ها")')
+    await page.click('button:has-text("افزودن فایل")')
+    const modal = page.locator('.ant-modal:visible')
+    await modal.locator('input[id$="description"], input#description, textarea').first().fill('فایل موقت')
+    await modal.locator('.ant-modal-footer .ant-btn-primary').click()
+    await expect(page.locator('.ant-message')).toContainText(/ثبت|آپلود/)
+
+    const row = page.locator('.ant-table-row', { hasText: 'فایل موقت' })
+    await row.locator('button.ant-btn-dangerous').click()
+    await page.locator('.ant-popconfirm .ant-btn-primary').click()
+    await expect(page.locator('.ant-message')).toContainText('سبد بازیافت')
+    await expect(row).toHaveCount(0)
+  })
 })

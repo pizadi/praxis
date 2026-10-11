@@ -1,11 +1,12 @@
 """Attachments: multipart upload, note-only rows, content attach/replace,
 download, streaming size cap. Files belong to the PATIENT (since 1.3)."""
 
+import datetime as dt
 import io
 import json
 
 from tests.conftest import auth, login, make_user
-from tests.factories import mk_appointment, mk_patient
+from tests.factories import mk_appointment, mk_note_file, mk_patient
 
 
 def _pid(client, token):
@@ -255,3 +256,51 @@ async def test_upload_empty_rejected(client):
     assert {p.name for p in upload_dir().iterdir()} == before
 
 
+
+async def test_file_manual_created_at_and_day_filter(client):
+    """1.4.6: the creation timestamp is manually settable (multipart + note
+    routes); the same-day filter buckets by it. Future timestamps are allowed
+    (the caller may be pre-filling paperwork)."""
+    token, _ = await login(client)
+    pid = (await mk_patient(client, token))["id"]
+
+    # multipart upload with an explicit backdated timestamp
+    r = await client.post(
+        f"/api/v1/patients/{pid}/files",
+        data={"description": "قدیمی", "created_at": "2020-01-01T10:00:00+03:30"},
+        files={"file": ("a.txt", io.BytesIO(b"x"), "text/plain")},
+        headers=auth(token),
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["created_at"][:10] == "2020-01-01"
+    assert r.json()["description"] == "قدیمی"  # form fields still persisted
+
+    # a future timestamp is accepted
+    r = await client.post(
+        f"/api/v1/patients/{pid}/files",
+        data={"description": "آینده", "created_at": "2099-01-01T10:00:00+03:30"},
+        files={"file": ("b.txt", io.BytesIO(b"x"), "text/plain")},
+        headers=auth(token),
+    )
+    assert r.status_code == 201, r.text
+
+    # note-only row with an explicit timestamp + one with the default (now)
+    note = await mk_note_file(
+        client, token, pid, description="یادداشت", created_at="2020-01-01T11:00:00+03:30"
+    )
+    assert note["created_at"][:10] == "2020-01-01"
+    await mk_note_file(client, token, pid, description="پیش‌فرض")
+
+    # day filter buckets by the set timestamp
+    from app.db.session import APP_TZ
+
+    today = dt.datetime.now(APP_TZ).date().isoformat()
+    r = await client.get(
+        f"/api/v1/patients/{pid}/files", params={"date": "2020-01-01"}, headers=auth(token)
+    )
+    assert [a["description"] for a in r.json()] == ["یادداشت", "قدیمی"]  # newest first
+
+    r = await client.get(
+        f"/api/v1/patients/{pid}/files", params={"date": today}, headers=auth(token)
+    )
+    assert [a["description"] for a in r.json()] == ["پیش‌فرض"]

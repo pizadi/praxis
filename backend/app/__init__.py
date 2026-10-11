@@ -214,6 +214,20 @@ Version history:
           Persian-glyph display over ASCII copy); the daily schedule shows
           the phone number (copyable) and insurance; the patients list is
           ordered newest-first (created_at desc)
+  1.4.6  backup page shows the last successful backup time (last_backup_at
+          is now reported even with BACKUP_STALE_DAYS=0); files soft-delete
+          from the «همه فایل‌ها» sidebar and the «فایل‌های این روز» tab; files
+          can be added from the visit day tab (timestamp pre-filled with the
+          appointment's time); file/questionnaire creation timestamps are
+          manually settable (created_at on the create endpoints, UI picker,
+          defaults to now, future allowed); the «فایل‌های این روز» tab gets
+          expandable rows (notes + download + jump to the patient file view)
+          and the «پرسش‌نامه‌های این روز» tab gets an add modal (visit time
+          pre-filled) plus a details jump to the patient questionnaire view
+          (deep links ?view=files&file=… / ?view=questionnaires&q=…);
+          docker-compose.yml →
+          docker-compose.yml.example (the real file is machine-specific and
+          gitignored)
 """
 
-__version__ = "1.4.4"
+__version__ = "1.4.6"

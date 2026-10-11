@@ -23,6 +23,7 @@ import type { RcFile } from 'antd/es/upload'
 
 import { api, API_BASE, apiError } from '../api/client'
 import FaNumber from '../components/FaNumber'
+import { formatJalali } from '../lib/jalali'
 import { sha256File } from '../lib/sha256'
 
 interface BackupStatus {
@@ -227,6 +228,19 @@ export default function BackupPage() {
                 />
               </Card>
             )}
+            <Card size="small">
+              <Statistic
+                title="آخرین پشتیبان‌گیری موفق"
+                value={status.data?.last_backup_at ?? ''}
+                valueRender={() =>
+                  status.data?.last_backup_at ? (
+                    <FaNumber value={formatJalali(status.data.last_backup_at!, true)} />
+                  ) : (
+                    <span>تاکنون پشتیبانی گرفته نشده است</span>
+                  )
+                }
+              />
+            </Card>
           </Space>
 
           {st === 'error' && (

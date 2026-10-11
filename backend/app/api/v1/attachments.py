@@ -12,7 +12,7 @@ from app.api.deps import (
 )
 from app.core.errors import NotFoundError
 from app.core.tokens import utc_now
-from app.db.session import get_db
+from app.db.session import APP_TZ, get_db
 from app.models import Attachment, Patient, User
 from app.schemas import AttachmentCreateIn, AttachmentOut, AttachmentUpdateIn
 from app.services import audit
@@ -22,6 +22,12 @@ router = APIRouter(tags=["attachments"])
 # Since 1.3 files belong to the PATIENT (they survive appointment deletion
 # and are managed from the patient page). Row-level routes (/files/…) stay
 # id-based and unchanged.
+
+
+def _manual_ts(v: dt.datetime) -> dt.datetime:
+    """Normalize a client-provided creation timestamp; naive values are read
+    in the app timezone (the UI always sends an explicit offset)."""
+    return v if v.tzinfo is not None else v.replace(tzinfo=APP_TZ)
 
 
 async def _get_attachment_or_404(db: AsyncSession, attachment_id: int) -> Attachment:
@@ -78,6 +84,7 @@ async def upload_file(
     request: Request,
     description: str = Form(""),
     notes: str = Form(""),
+    created_at: dt.datetime | None = Form(None),
     db: AsyncSession = Depends(get_db),
     user: User = Depends(require_perm("files.write")),
 ):
@@ -93,6 +100,7 @@ async def upload_file(
         original_filename=meta["original_filename"],
         mime_type=meta["mime_type"],
         size_bytes=meta["size_bytes"],
+        **({"created_at": _manual_ts(created_at)} if created_at is not None else {}),
     )
     db.add(att)
     await db.commit()
@@ -105,7 +113,11 @@ async def upload_file(
         entity_type="file",
         entity_id=att.id,
         summary=f"{meta['original_filename']} ({meta['stored_filename']})",
-        details={"patient_id": patient_id, "size": meta["size_bytes"]},
+        details={
+            "patient_id": patient_id,
+            "size": meta["size_bytes"],
+            **({"created_at": att.created_at.isoformat()} if created_at is not None else {}),
+        },
     )
     return att
 
@@ -135,6 +147,7 @@ async def create_note_file(
         mime_type=None,
         size_bytes=None,
         missing_file=False,
+        **({"created_at": _manual_ts(body.created_at)} if body.created_at is not None else {}),
     )
     db.add(att)
     await db.commit()

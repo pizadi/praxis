@@ -41,6 +41,10 @@ whose `format_json` is a validated JSON document:
 - Belong to a **patient** (not an appointment); multiple responses per
   template allowed; created/edited from the patient page (perm
   `questionnaires.fill`).
+- **Manual creation timestamp** (1.4.6): `POST /patients/{id}/questionnaires`
+  accepts an optional `created_at` — absent means "now", naive values are
+  read in the app timezone, future values allowed. The same-day visit
+  filter (`?date=`) buckets by it.
 - `answers_json` stores raw nullable JSON. Server-side validation rejects
   unknown keys and type/range/choice violations only — **null/absent is
   always valid** (`required` is a UI-level constraint). 422s carry

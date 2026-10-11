@@ -10,6 +10,7 @@ import {
   Popconfirm,
   Row,
   Col,
+  Select,
   Space,
   Table,
   Tabs,
@@ -32,7 +33,8 @@ import type {
   QuestionnaireTemplate,
 } from '../api/types'
 import { downloadAttachment } from '../lib/files'
-import { formatJalali, formatJalaliTime, fileSize } from '../lib/jalali'
+import { formatJalali, formatJalaliTime, fileSize, toLocalIso } from '../lib/jalali'
+import type { Answers } from '../lib/questionnaire'
 import { textAlign, textDirection } from '../lib/textDir'
 import { stageOf, tehranDay } from '../lib/stages'
 import { useUser } from './AppLayout'
@@ -40,12 +42,17 @@ import AppointmentPayments from './appointments/AppointmentPayments'
 import AppointmentStageHeader from './appointments/AppointmentStageHeader'
 import DirectedTextArea from './DirectedTextArea'
 import FaNumber from './FaNumber'
+import FileUploadModal from './FileUploadModal'
+import { JalaliDateTimePicker } from './JalaliDates'
 import {
   PrescriptionForm,
   PrescriptionView,
   type PrescriptionFormValues,
 } from './PrescriptionRender'
-import { QuestionnaireView } from './QuestionnaireRender'
+import {
+  QuestionnaireForm,
+  QuestionnaireView,
+} from './QuestionnaireRender'
 
 /** Imperative handle for the unsaved-changes guard in the patient page. */
 export interface AppointmentPanelHandle {
@@ -56,18 +63,6 @@ export interface AppointmentPanelHandle {
   reset: () => void
 }
 
-/** Browser-local ISO with offset (same format JalaliDateTimePicker emits). */
-function toLocalIso(d: Date): string {
-  const p = (n: number) => String(n).padStart(2, '0')
-  const tz = -d.getTimezoneOffset()
-  const sign = tz >= 0 ? '+' : '-'
-  const abs = Math.abs(tz)
-  return (
-    `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}` +
-    `T${p(d.getHours())}:${p(d.getMinutes())}:00${sign}${p(Math.floor(abs / 60))}:${p(abs % 60)}`
-  )
-}
-
 interface Props {
   appointmentId: number
   /** Reports whether the notes form has unsaved edits. */
@@ -76,6 +71,10 @@ interface Props {
   onSaved?: () => void
   /** Fires when a notes save fails (guard hook cleanup in the parent). */
   onSaveFailed?: () => void
+  /** Deep-link jump into the patient-page file view (guard-routed by the parent). */
+  onOpenFile?: (fileId: number) => void
+  /** Deep-link jump into the patient-page questionnaire view (guard-routed). */
+  onOpenQ?: (responseId: number) => void
 }
 
 /**
@@ -87,7 +86,7 @@ interface Props {
  * (deprecated — prescriptions are structured rows now).
  */
 const AppointmentPanel = forwardRef<AppointmentPanelHandle, Props>(function AppointmentPanel(
-  { appointmentId, onDirtyChange, onSaved, onSaveFailed },
+  { appointmentId, onDirtyChange, onSaved, onSaveFailed, onOpenFile, onOpenQ },
   ref,
 ) {
   const { hasPerm } = useUser()
@@ -243,6 +242,43 @@ const AppointmentPanel = forwardRef<AppointmentPanelHandle, Props>(function Appo
     onError: (err) => message.error(apiError(err).message),
   })
 
+  // --- quick file add + soft delete (patient-level; visit time pre-filled) ---
+  const [fileModalOpen, setFileModalOpen] = useState(false)
+  const deleteFile = useMutation({
+    mutationFn: async (fid: number) => api.delete(`/files/${fid}`),
+    onSuccess: async () => {
+      message.success('به سبد بازیافت منتقل شد')
+      await qc.invalidateQueries({ queryKey: ['visit-files', appointmentId] })
+      await qc.invalidateQueries({ queryKey: ['patient-files', patientId] })
+    },
+    onError: (err) => message.error(apiError(err).message),
+  })
+
+  // --- quick questionnaire add (patient-level; visit time pre-filled) ---
+  const [qModalOpen, setQModalOpen] = useState(false)
+  const [qTpl, setQTpl] = useState<number | null>(null)
+  const [qTs, setQTs] = useState<string>(() => toLocalIso())
+  const [qForm] = Form.useForm<Record<string, unknown>>()
+  // fresh-open state (QuestionnaireForm only resets when the format changes)
+  useEffect(() => {
+    if (!qModalOpen) return
+    qForm.resetFields()
+    setQTpl(null)
+    setQTs(toLocalIso(new Date(appt.data?.scheduled_at ?? Date.now())))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [qModalOpen])
+  const createQ = useMutation({
+    mutationFn: async (v: { template_id: number; answers: Answers; created_at?: string }) =>
+      api.post(`/patients/${patientId}/questionnaires`, v),
+    onSuccess: async () => {
+      message.success('پاسخ پرسش‌نامه ثبت شد')
+      setQModalOpen(false)
+      await qc.invalidateQueries({ queryKey: ['visit-questionnaires', appointmentId] })
+      await qc.invalidateQueries({ queryKey: ['patient-questionnaires', patientId] })
+    },
+    onError: (err) => message.error(apiError(err).message),
+  })
+
   if (appt.isLoading || !appt.data) {
     return <Card loading />
   }
@@ -358,51 +394,107 @@ const AppointmentPanel = forwardRef<AppointmentPanelHandle, Props>(function Appo
               دسترسی مشاهده فایل‌ها را ندارید
             </Typography.Text>
           ) : (
-            <Table<Attachment>
-              rowKey="id"
-              loading={visitFiles.isLoading}
-              dataSource={visitFiles.data ?? []}
-              pagination={false}
-              size="small"
-              locale={{ emptyText: 'فایلی در این روز ثبت نشده است' }}
-              scroll={{ x: 'max-content' }}
-              columns={[
-                {
-                  title: 'عنوان / شرح',
-                  dataIndex: 'description',
-                  render: (v: string, rec) => v || rec.original_filename || 'یادداشت',
-                },
-                {
-                  title: 'تاریخ',
-                  dataIndex: 'created_at',
-                  render: (v: string) => <FaNumber value={formatJalali(v)} />,
-                },
-                {
-                  title: 'ساعت',
-                  dataIndex: 'created_at',
-                  render: (v: string) => <FaNumber value={formatJalaliTime(v)} />,
-                },
-                {
-                  title: 'حجم',
-                  dataIndex: 'size_bytes',
-                  render: (v: number | null) =>
-                    v == null ? '—' : <FaNumber value={fileSize(v)} />,
-                },
-                {
-                  title: '',
-                  render: (_, rec) =>
-                    rec.stored_filename ? (
-                      <Button
-                        size="small"
-                        icon={<DownloadOutlined />}
-                        onClick={() => downloadAttachment(rec.id, rec.original_filename)}
-                      >
-                        دانلود
-                      </Button>
-                    ) : null,
-                },
-              ]}
-            />
+            <Space direction="vertical" style={{ width: '100%' }} size="middle">
+              {hasPerm('files.write') && (
+                <div>
+                  <Button
+                    type="primary"
+                    icon={<PlusOutlined />}
+                    onClick={() => setFileModalOpen(true)}
+                  >
+                    افزودن فایل
+                  </Button>
+                </div>
+              )}
+              <Table<Attachment>
+                rowKey="id"
+                loading={visitFiles.isLoading}
+                dataSource={visitFiles.data ?? []}
+                pagination={false}
+                size="small"
+                locale={{ emptyText: 'فایلی در این روز ثبت نشده است' }}
+                scroll={{ x: 'max-content' }}
+                expandable={{
+                  /* notes + download + jump to the patient-page file view */
+                  expandedRowRender: (rec) => (
+                    <Space direction="vertical" size="small" style={{ width: '100%' }}>
+                      {rec.notes.trim() ? (
+                        <Typography.Paragraph
+                          style={{ whiteSpace: 'pre-wrap', marginBottom: 0 }}
+                        >
+                          {rec.notes}
+                        </Typography.Paragraph>
+                      ) : (
+                        <Typography.Text type="secondary">یادداشتی ثبت نشده است</Typography.Text>
+                      )}
+                      <Space wrap>
+                        {rec.stored_filename && !rec.missing_file && (
+                          <Button
+                            size="small"
+                            icon={<DownloadOutlined />}
+                            onClick={() => downloadAttachment(rec.id, rec.original_filename)}
+                          >
+                            دانلود
+                          </Button>
+                        )}
+                        <Button size="small" onClick={() => onOpenFile?.(rec.id)}>
+                          جزئیات
+                        </Button>
+                      </Space>
+                    </Space>
+                  ),
+                }}
+                columns={[
+                  {
+                    title: 'عنوان / شرح',
+                    dataIndex: 'description',
+                    render: (v: string, rec) => v || rec.original_filename || 'یادداشت',
+                  },
+                  {
+                    title: 'تاریخ',
+                    dataIndex: 'created_at',
+                    render: (v: string) => <FaNumber value={formatJalali(v)} />,
+                  },
+                  {
+                    title: 'ساعت',
+                    dataIndex: 'created_at',
+                    render: (v: string) => <FaNumber value={formatJalaliTime(v)} />,
+                  },
+                  {
+                    title: 'حجم',
+                    dataIndex: 'size_bytes',
+                    render: (v: number | null) =>
+                      v == null ? '—' : <FaNumber value={fileSize(v)} />,
+                  },
+                  {
+                    title: '',
+                    render: (_, rec) => (
+                      <Space>
+                        {rec.stored_filename ? (
+                          <Button
+                            size="small"
+                            icon={<DownloadOutlined />}
+                            onClick={() => downloadAttachment(rec.id, rec.original_filename)}
+                          >
+                            دانلود
+                          </Button>
+                        ) : null}
+                        {hasPerm('files.delete') && (
+                          <Popconfirm
+                            title="این فایل به سبد بازیافت منتقل شود؟"
+                            okText="حذف"
+                            cancelText="انصراف"
+                            onConfirm={() => deleteFile.mutate(rec.id)}
+                          >
+                            <Button size="small" type="text" danger icon={<DeleteOutlined />} />
+                          </Popconfirm>
+                        )}
+                      </Space>
+                    ),
+                  },
+                ]}
+              />
+            </Space>
           ),
         },
         {
@@ -450,37 +542,59 @@ const AppointmentPanel = forwardRef<AppointmentPanelHandle, Props>(function Appo
               دسترسی مشاهده پرسش‌نامه‌ها را ندارید
             </Typography.Text>
           ) : (
-            (visitQ.data?.items ?? []).length === 0 ? (
-              <Typography.Text type="secondary">
-                در این روز پرسش‌نامه‌ای ثبت نشده است
-              </Typography.Text>
-            ) : (
-              <Collapse
-                size="small"
-                items={(visitQ.data?.items ?? []).map((resp) => {
-                  const tpl = templateById.get(resp.template_id)
-                  return {
-                    key: String(resp.id),
-                    label: (
-                      <Space size={8} wrap>
-                        <Typography.Text strong>{resp.template_name}</Typography.Text>
-                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                          <FaNumber value={formatJalaliTime(resp.created_at)} />
-                          {resp.created_by_username ? ` — ${resp.created_by_username}` : ''}
+            <Space direction="vertical" style={{ width: '100%' }} size="middle">
+              {hasPerm('questionnaires.fill') && (
+                <div>
+                  <Button
+                    type="primary"
+                    icon={<PlusOutlined />}
+                    onClick={() => setQModalOpen(true)}
+                  >
+                    ثبت پرسش‌نامه برای این بیمار
+                  </Button>
+                </div>
+              )}
+              {(visitQ.data?.items ?? []).length === 0 ? (
+                <Typography.Text type="secondary">
+                  در این روز پرسش‌نامه‌ای ثبت نشده است
+                </Typography.Text>
+              ) : (
+                <Collapse
+                  size="small"
+                  items={(visitQ.data?.items ?? []).map((resp) => {
+                    const tpl = templateById.get(resp.template_id)
+                    return {
+                      key: String(resp.id),
+                      label: (
+                        <Space size={8} wrap>
+                          <Typography.Text strong>{resp.template_name}</Typography.Text>
+                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                            <FaNumber value={formatJalaliTime(resp.created_at)} />
+                            {resp.created_by_username ? ` — ${resp.created_by_username}` : ''}
+                          </Typography.Text>
+                          <Button
+                            size="small"
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              onOpenQ?.(resp.id)
+                            }}
+                          >
+                            جزئیات
+                          </Button>
+                        </Space>
+                      ),
+                      children: tpl ? (
+                        <QuestionnaireView format={tpl.format} answers={resp.answers} />
+                      ) : (
+                        <Typography.Text type="warning">
+                          قالب این پاسخ یافت نشد (قالب حذف شده است).
                         </Typography.Text>
-                      </Space>
-                    ),
-                    children: tpl ? (
-                      <QuestionnaireView format={tpl.format} answers={resp.answers} />
-                    ) : (
-                      <Typography.Text type="warning">
-                        قالب این پاسخ یافت نشد (قالب حذف شده است).
-                      </Typography.Text>
-                    ),
-                  }
-                })}
-              />
-            )
+                      ),
+                    }
+                  })}
+                />
+              )}
+            </Space>
           ),
         },
         {
@@ -490,6 +604,63 @@ const AppointmentPanel = forwardRef<AppointmentPanelHandle, Props>(function Appo
         },
       ]}
       />
+
+      {/* quick-add file modal (patient-level, timestamp defaults to the visit time) */}
+      <FileUploadModal
+        open={fileModalOpen}
+        patientId={a.patient_id}
+        defaultCreated={toLocalIso(new Date(a.scheduled_at))}
+        onClose={() => setFileModalOpen(false)}
+      />
+
+      {/* quick-add questionnaire modal (patient-level, visit time pre-filled):
+          pick a template, adjust the timestamp, fill the answers */}
+      <Modal
+        open={qModalOpen}
+        title="ثبت پرسش‌نامه"
+        okText="ثبت"
+        cancelText="انصراف"
+        maskClosable={false}
+        width="min(96vw, 640px)"
+        onCancel={() => setQModalOpen(false)}
+        okButtonProps={{ disabled: qTpl == null }}
+        confirmLoading={createQ.isPending}
+        onOk={() => qForm.submit()}
+        destroyOnHidden
+      >
+        <Space direction="vertical" style={{ width: '100%' }} size="middle">
+          <div>
+            <Typography.Text type="secondary">قالب</Typography.Text>
+            <Select<number>
+              showSearch
+              optionFilterProp="label"
+              placeholder="قالب پرسش‌نامه"
+              style={{ width: '100%' }}
+              value={qTpl ?? undefined}
+              onChange={setQTpl}
+              options={(qTemplates.data?.items ?? []).map((t) => ({
+                value: t.id,
+                label: t.name,
+              }))}
+            />
+          </div>
+          {qTpl != null && (
+            <>
+              <Form.Item label="تاریخ و زمان ثبت" style={{ marginBottom: 0 }}>
+                <JalaliDateTimePicker value={qTs} onChange={setQTs} />
+              </Form.Item>
+              <QuestionnaireForm
+                form={qForm}
+                format={templateById.get(qTpl)!.format}
+                submitting={createQ.isPending}
+                onFinish={(answers) =>
+                  createQ.mutate({ template_id: qTpl, answers, created_at: qTs })
+                }
+              />
+            </>
+          )}
+        </Space>
+      </Modal>
 
       {/* quick-add prescription modal (patient-level, pre-dated to the visit);
           mask-closable=false — closes only via its buttons */}

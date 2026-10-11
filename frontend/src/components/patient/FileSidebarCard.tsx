@@ -1,5 +1,5 @@
-import { Button, Card, Table, Typography } from 'antd'
-import { PlusOutlined } from '@ant-design/icons'
+import { Button, Card, Popconfirm, Table, Typography } from 'antd'
+import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
 
 import type { Attachment } from '../../api/types'
 import { fileSize, formatJalali } from '../../lib/jalali'
@@ -11,7 +11,9 @@ interface Props {
   loading: boolean
   selectedId: number | null
   canWrite: boolean
+  canDelete: boolean
   onSelect: (fileId: number) => void
+  onDelete: (fileId: number) => void
   onNew: () => void
 }
 
@@ -24,7 +26,9 @@ export default function FileSidebarCard({
   loading,
   selectedId,
   canWrite,
+  canDelete,
   onSelect,
+  onDelete,
   onNew,
 }: Props) {
   return (
@@ -74,15 +78,46 @@ export default function FileSidebarCard({
                     </div>
                   }
                   lines={[
-                    file.original_filename ? (
-                      <span key="name">
-                        {file.original_filename}
-                        {' — '}
-                        <FaNumber value={fileSize(file.size_bytes)} />
-                      </span>
-                    ) : (
-                      'بدون فایل'
-                    ),
+                    <span
+                      key="line"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        minWidth: 0,
+                      }}
+                    >
+                      {file.original_filename ? (
+                        <span>
+                          {file.original_filename}
+                          {' — '}
+                          <FaNumber value={fileSize(file.size_bytes)} />
+                        </span>
+                      ) : (
+                        'بدون فایل'
+                      )}
+                      {canDelete && (
+                        <Popconfirm
+                          title="این فایل به سبد بازیافت منتقل شود؟"
+                          okText="حذف"
+                          cancelText="انصراف"
+                          onConfirm={(event) => {
+                            event?.stopPropagation()
+                            onDelete(file.id)
+                          }}
+                          onCancel={(event) => event?.stopPropagation()}
+                        >
+                          <Button
+                            size="small"
+                            type="text"
+                            danger
+                            icon={<DeleteOutlined />}
+                            onClick={(event) => event.stopPropagation()}
+                          />
+                        </Popconfirm>
+                      )}
+                    </span>,
                   ]}
                 />
               )

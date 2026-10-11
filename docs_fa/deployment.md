@@ -3,6 +3,7 @@
 ## docker compose
 
 ```bash
+cp docker-compose.yml.example docker-compose.yml   # فایل واقعی مخصوص همین ماشین است (گیت‌ایگنور) — ویرایشش کنید
 cp .env.example .env    # رمزها را ویرایش کنید!
 docker compose up -d --build
 ```

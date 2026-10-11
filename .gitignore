@@ -42,3 +42,7 @@ work/
 
 # TS build artifact
 *.tsbuildinfo
+
+# Deployment: the real compose file is machine-specific (ports/volumes differ)
+# and is intentionally not tracked — start from docker-compose.yml.example.
+docker-compose.yml

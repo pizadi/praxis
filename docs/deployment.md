@@ -3,6 +3,7 @@
 ## Docker compose
 
 ```bash
+cp docker-compose.yml.example docker-compose.yml   # the real file is machine-specific (gitignored) — edit it
 cp .env.example .env    # edit secrets!
 docker compose up -d --build
 ```

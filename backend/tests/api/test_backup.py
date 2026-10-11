@@ -647,6 +647,14 @@ async def test_backup_staleness_warning(client, monkeypatch):
             break
     assert r.json()["backup_stale"] is False
     assert r.json()["last_backup_at"] is not None
+
+    # disabled warning still reports last_backup_at (1.4.6)
+    monkeypatch.setattr(cfg, "backup_stale_days", 0)
+    r = await client.get("/api/v1/admin/backup", headers=auth(token))
+    assert r.json()["backup_stale"] is None
+    assert r.json()["last_backup_at"] is not None
+    monkeypatch.setattr(cfg, "backup_stale_days", 7)
+
     await client.delete("/api/v1/admin/backup", headers=auth(token))
 
 

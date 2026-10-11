@@ -49,6 +49,8 @@ class QuestionnaireResponseReportOut(QuestionnaireResponseOut):
 class QuestionnaireResponseCreateIn(BaseModel):
     template_id: int
     answers: dict[str, t.Any] = Field(default_factory=dict)
+    # optional manual creation timestamp (1.4.6); absent/None → now
+    created_at: dt.datetime | None = None
 
 
 class QuestionnaireResponseUpdateIn(BaseModel):

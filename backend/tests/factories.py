@@ -124,11 +124,11 @@ async def mk_template(
 
 async def mk_response(
     client: AsyncClient, token: str, patient_id: int, template_id: int,
-    answers: dict | None = None,
+    answers: dict | None = None, **body,
 ) -> dict:
     r = await client.post(
         f"/api/v1/patients/{patient_id}/questionnaires",
-        json={"template_id": template_id, "answers": answers or {"pain_level": 2}},
+        json={"template_id": template_id, "answers": answers or {"pain_level": 2}, **body},
         headers=auth(token),
     )
     assert r.status_code == 201, r.text

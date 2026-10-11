@@ -301,8 +301,7 @@ async def _staleness(db) -> dict:
     audit-trail wipe (purge_db), and a present, restorable tarball IS a
     real backup. Whichever is newer wins.
     """
-    if settings.backup_stale_days <= 0:
-        return {"last_backup_at": None, "backup_stale": None, "backup_stale_days": 0}
+    disabled = settings.backup_stale_days <= 0
     row = await db.scalar(
         select(AuditLog.created_at)
         .where(AuditLog.entity_type == "backup", AuditLog.action == "backup")
@@ -321,14 +320,15 @@ async def _staleness(db) -> dict:
     if not candidates:
         return {
             "last_backup_at": None,
-            "backup_stale": True,
+            "backup_stale": True if not disabled else None,
             "backup_stale_days": settings.backup_stale_days,
         }
     last = max(candidates)
     age_days = (utc_now() - last).total_seconds() / 86400
     return {
         "last_backup_at": last.isoformat(),
-        "backup_stale": age_days > settings.backup_stale_days,
+        # None when the warning is disabled — last_backup_at stays informative
+        "backup_stale": None if disabled else age_days > settings.backup_stale_days,
         "backup_stale_days": settings.backup_stale_days,
     }
 

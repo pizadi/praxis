@@ -608,3 +608,45 @@ async def test_responses_date_filter(client):
         headers=auth(token),
     )
     assert r.json()["total"] == 0
+
+
+async def test_response_manual_created_at(client):
+    """1.4.6: the creation timestamp is manually settable — the response is
+    bucketed into that day by the same-day visit filter; absent → now."""
+    import datetime as dt
+
+    from app.db.session import APP_TZ
+    from tests.factories import mk_patient, mk_response
+
+    token, _ = await login(client)
+    pid = (await mk_patient(client, token))["id"]
+    tpl = await create_template(client, token)
+
+    r = await client.post(
+        f"/api/v1/patients/{pid}/questionnaires",
+        json={
+            "template_id": tpl["id"],
+            "answers": {"pain_level": 2},
+            "created_at": "2020-06-15T10:00:00+03:30",
+        },
+        headers=auth(token),
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["created_at"][:10] == "2020-06-15"
+
+    r = await client.get(
+        f"/api/v1/patients/{pid}/questionnaires",
+        params={"date": "2020-06-15"},
+        headers=auth(token),
+    )
+    assert r.json()["total"] == 1
+
+    # default (absent) → now: lands on today
+    await mk_response(client, token, pid, tpl["id"])
+    today = dt.datetime.now(APP_TZ).date().isoformat()
+    r = await client.get(
+        f"/api/v1/patients/{pid}/questionnaires",
+        params={"date": today},
+        headers=auth(token),
+    )
+    assert r.json()["total"] == 1

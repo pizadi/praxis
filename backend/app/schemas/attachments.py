@@ -22,6 +22,8 @@ class AttachmentOut(BaseModel):
 class AttachmentCreateIn(BaseModel):
     description: str = Field(default="", max_length=128)
     notes: str = Field(default="", max_length=10000)
+    # optional manual creation timestamp (1.4.6); absent/None → now
+    created_at: dt.datetime | None = None
 
 
 class AttachmentUpdateIn(BaseModel):

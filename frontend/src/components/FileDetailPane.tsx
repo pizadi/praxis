@@ -86,7 +86,7 @@ export default function FileDetailPane({ file }: { file: Attachment }) {
       await api.post(`/files/${file.id}/content`, fd)
       message.success(replacing ? 'فایل جایگزین شد' : 'فایل پیوست شد')
       await qc.invalidateQueries({ queryKey: ['patient-files'] })
-      await qc.invalidateQueries({ queryKey: ['appointment-files'] })
+      await qc.invalidateQueries({ queryKey: ['visit-files'] })
     } catch (err) {
       message.error(apiError(err).message)
     } finally {

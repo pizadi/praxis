@@ -14,10 +14,7 @@ import {
   Select,
   Space,
   Typography,
-  Upload,
 } from 'antd'
-import type { UploadFile } from 'antd'
-import { InboxOutlined } from '@ant-design/icons'
 
 import { api, apiFieldErrors, apiError } from '../api/client'
 import type {
@@ -32,11 +29,13 @@ import type {
 } from '../api/types'
 import type { Answers, FormatDoc } from '../lib/questionnaire'
 import { faAnswerError, mergeResponse } from '../lib/questionnaire'
+import { toLocalIso } from '../lib/jalali'
 import { useBeforeUnloadGuard, useNavGuard } from '../components/NavGuard'
 import { useUser } from '../components/AppLayout'
 import { JalaliDateTimePicker } from '../components/JalaliDates'
 import AppointmentPanel, { type AppointmentPanelHandle } from '../components/AppointmentPanel'
 import FileDetailPane from '../components/FileDetailPane'
+import FileUploadModal from '../components/FileUploadModal'
 import PatientFormModal from '../components/PatientFormModal'
 import AppointmentSidebarCard from '../components/patient/AppointmentSidebarCard'
 import FileSidebarCard from '../components/patient/FileSidebarCard'
@@ -78,16 +77,29 @@ export default function PatientDetailPage() {
     ? Number(searchParams.get('appt'))
     : null
 
-  const [view, setView] = useState<ViewMode>('appointments')
+  // deep links into the non-appointment views (?view=files&file=… /
+  // ?view=questionnaires&q=…) — read at mount only, then local state
+  const initialView = searchParams.get('view')
+  const [view, setView] = useState<ViewMode>(
+    initialView === 'files' || initialView === 'questionnaires' ? initialView : 'appointments',
+  )
+  const [selectedFileId, setSelectedFileId] = useState<number | null>(
+    searchParams.get('file') ? Number(searchParams.get('file')) : null,
+  )
   const [newApptOpen, setNewApptOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
   const [apptForm] = Form.useForm<{ scheduled_at: string; notes?: string }>()
 
   // --- questionnaire view state ---
-  const [qSelectedId, setQSelectedId] = useState<number | null>(null)
+  const [qSelectedId, setQSelectedId] = useState<number | null>(
+    searchParams.get('q') ? Number(searchParams.get('q')) : null,
+  )
   const [qMode, setQMode] = useState<'view' | 'create' | 'edit'>('view')
   const [qPickTemplate, setQPickTemplate] = useState<number | null>(null)
   const [qForm] = Form.useForm<Record<string, unknown>>()
+  /** manual creation timestamp for a NEW response (kept out of qForm so the
+   * answers dirty-check is unaffected) */
+  const [qCreated, setQCreated] = useState<string>(() => toLocalIso())
 
   // --- prescription view state ---
   const [rxSelectedId, setRxSelectedId] = useState<number | null>(null)
@@ -96,11 +108,8 @@ export default function PatientDetailPage() {
 
   // --- file upload modal state (files are patient-level) ---
   const [uploadOpen, setUploadOpen] = useState(false)
-  const [uploadForm] = Form.useForm<{ description: string; notes: string }>()
-  const [uploadList, setUploadList] = useState<UploadFile[]>([])
 
   // --- unsaved-changes guard state ---
-  const [selectedFileId, setSelectedFileId] = useState<number | null>(null)
   const [pendingNav, setPendingNav] = useState<PendingNav | null>(null)
   const [apptDirty, setApptDirty] = useState(false)
   const apptPanelRef = useRef<AppointmentPanelHandle>(null)
@@ -226,29 +235,14 @@ export default function PatientDetailPage() {
     onError: (err) => message.error(apiError(err).message),
   })
 
-  // --- file upload (patient-level) ---
-  const uploadFile = useMutation({
-    mutationFn: async (payload: { values: { description: string; notes: string }; file?: File }) => {
-      if (payload.file) {
-        const fd = new FormData()
-        fd.append('file', payload.file)
-        fd.append('description', payload.values.description ?? '')
-        fd.append('notes', payload.values.notes ?? '')
-        return (await api.post(`/patients/${id}/files`, fd)).data
-      }
-      return (
-        await api.post(`/patients/${id}/files/note`, {
-          description: payload.values.description ?? '',
-          notes: payload.values.notes ?? '',
-        })
-      ).data
-    },
+  // --- file soft delete (patient-level; physical file stays until purge) ---
+  const deleteFile = useMutation({
+    mutationFn: async (fid: number) => api.delete(`/files/${fid}`),
     onSuccess: async () => {
-      message.success('ثبت شد')
-      uploadForm.resetFields()
-      setUploadList([])
-      setUploadOpen(false)
-      await qc.invalidateQueries({ queryKey: ['patient-files', id] })
+      message.success('به سبد بازیافت منتقل شد')
+      setSelectedFileId(null)
+      await qc.invalidateQueries({ queryKey: ['patient-files'] })
+      await qc.invalidateQueries({ queryKey: ['visit-files'] })
     },
     onError: (err) => message.error(apiError(err).message),
   })
@@ -328,7 +322,7 @@ export default function PatientDetailPage() {
   }
 
   const createQ = useMutation({
-    mutationFn: async (v: { template_id: number; answers: Answers }) =>
+    mutationFn: async (v: { template_id: number; answers: Answers; created_at?: string }) =>
       (await api.post<QuestionnaireResponse>(`/patients/${id}/questionnaires`, v)).data,
     onSuccess: async (created) => {
       message.success('پاسخ پرسش‌نامه ثبت شد')
@@ -494,6 +488,20 @@ export default function PatientDetailPage() {
   }, [registerNavBlocker])
   useBeforeUnloadGuard(dirty)
 
+  // deep links (?view=files&file=… / ?view=questionnaires&q=…) also apply when
+  // already mounted (navigating from the appointment panel's «جزئیات» buttons)
+  useEffect(() => {
+    const v = searchParams.get('view')
+    if (v === 'files' || v === 'questionnaires') setView(v)
+    const f = searchParams.get('file')
+    if (f) setSelectedFileId(Number(f))
+    const q = searchParams.get('q')
+    if (q) {
+      setQMode('view')
+      setQSelectedId(Number(q))
+    }
+  }, [searchParams])
+
   if (isLoading || !patient) {
     return <Card loading />
   }
@@ -580,7 +588,9 @@ export default function PatientDetailPage() {
               loading={allFiles.isLoading}
               selectedId={selectedFileId}
               canWrite={hasPerm('files.write')}
+              canDelete={hasPerm('files.delete')}
               onSelect={setSelectedFileId}
+              onDelete={(fileId) => deleteFile.mutate(fileId)}
               onNew={() => setUploadOpen(true)}
             />
           )}
@@ -621,6 +631,7 @@ export default function PatientDetailPage() {
                 setQMode('create')
                 setQSelectedId(null)
                 setQPickTemplate(null)
+                setQCreated(toLocalIso())
               }}
             />
           )}
@@ -651,6 +662,12 @@ export default function PatientDetailPage() {
               onSaveFailed={() => {
                 afterSaveRef.current = null
               }}
+              onOpenFile={(fid) =>
+                requestNav({ kind: 'route', to: `/patients/${id}?view=files&file=${fid}` })
+              }
+              onOpenQ={(rid) =>
+                requestNav({ kind: 'route', to: `/patients/${id}?view=questionnaires&q=${rid}` })
+              }
             />
           ))}
 
@@ -696,14 +713,23 @@ export default function PatientDetailPage() {
                   />
                 </Space>
               ) : (
-                <QuestionnaireForm
-                  form={qForm}
-                  format={createTemplate.format as FormatDoc}
-                  submitting={createQ.isPending}
-                  onFinish={(answers) =>
-                    createQ.mutate({ template_id: createTemplate.id, answers })
-                  }
-                />
+                <Space direction="vertical" style={{ width: '100%' }} size="middle">
+                  <Form.Item label="تاریخ و زمان ثبت" style={{ marginBottom: 0 }}>
+                    <JalaliDateTimePicker value={qCreated} onChange={setQCreated} />
+                  </Form.Item>
+                  <QuestionnaireForm
+                    form={qForm}
+                    format={createTemplate.format as FormatDoc}
+                    submitting={createQ.isPending}
+                    onFinish={(answers) =>
+                      createQ.mutate({
+                        template_id: createTemplate.id,
+                        answers,
+                        created_at: qCreated,
+                      })
+                    }
+                  />
+                </Space>
               )
             ) : selectedQ == null ? (
               <Empty
@@ -840,48 +866,11 @@ export default function PatientDetailPage() {
       </Modal>
 
       {/* ---------- upload file modal (files are patient-level since 1.3) ---------- */}
-      <Modal
+      <FileUploadModal
         open={uploadOpen}
-        title="افزودن فایل"
-        okText="ذخیره"
-        cancelText="انصراف"
-        maskClosable={false}
-        onCancel={() => setUploadOpen(false)}
-        confirmLoading={uploadFile.isPending}
-        onOk={() => uploadForm.submit()}
-        destroyOnHidden
-      >
-        <Form
-          form={uploadForm}
-          layout="vertical"
-          onFinish={(v: { description: string; notes: string }) => {
-            const f = uploadList[0]?.originFileObj
-            if (f) uploadFile.mutate({ values: v, file: f })
-            else uploadFile.mutate({ values: v })
-          }}
-        >
-          <Form.Item
-            name="description"
-            label="شرح"
-            rules={[{ required: true, message: 'شرح الزامی است' }]}
-          >
-            <Input maxLength={128} placeholder="مثلاً گزارش آزمایش" />
-          </Form.Item>
-          <Form.Item name="notes" label="یادداشت">
-            <Input.TextArea rows={2} maxLength={10000} placeholder="اختیاری" />
-          </Form.Item>
-          <Form.Item label="فایل (اختیاری — بدون فایل، فقط شرح و یادداشت ثبت می‌شود)">
-            <Upload
-              maxCount={1}
-              fileList={uploadList}
-              beforeUpload={() => false}
-              onChange={({ fileList }) => setUploadList(fileList.slice(-1))}
-            >
-              <Button icon={<InboxOutlined />}>انتخاب فایل…</Button>
-            </Upload>
-          </Form.Item>
-        </Form>
-      </Modal>
+        patientId={Number(id)}
+        onClose={() => setUploadOpen(false)}
+      />
 
       {/* ---------- edit patient modal ---------- */}
       <PatientFormModal
