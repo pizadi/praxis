@@ -3,8 +3,8 @@ WORKDIR /src
 # Liara npm mirror (fast in Iran). Override with a build-arg if undesired.
 ARG NPM_REGISTRY=https://package-mirror.liara.ir/repository/npm/
 COPY package.json package-lock.json* ./
-RUN npm ci --registry=${NPM_REGISTRY} --fetch-timeout=120000 --fetch-retries=5 \
-    || npm install --registry=${NPM_REGISTRY} --fetch-timeout=120000 --fetch-retries=5
+RUN npm ci --registry=${NPM_REGISTRY} --fetch-timeout=120000 --fetch-retries=200 \
+    || npm install --registry=${NPM_REGISTRY} --fetch-timeout=120000 --fetch-retries=200
 COPY . .
 ARG VITE_API_BASE_URL=/api/v1
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
