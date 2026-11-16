@@ -238,6 +238,11 @@ Version history:
           docker-compose.yml →
           docker-compose.yml.example (the real file is machine-specific and
           gitignored)
+  1.4.7  JFIF preview support: .jfif/.jpe uploads store image/jpeg (they
+          ARE JPEG — no conversion, bytes untouched); the image preview
+          rewraps a non-image response mime to the extension-guessed type
+          (fixes preview of rows stored with octet-stream, e.g. older .jfif
+          uploads); downloading a .jfif/.jpe attachment saves as .jpg
 """
 
-__version__ = "1.4.6"
+__version__ = "1.4.7"

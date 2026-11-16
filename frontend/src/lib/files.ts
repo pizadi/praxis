@@ -7,10 +7,12 @@ export async function downloadAttachment(fileId: number, name: string | null): P
   const res = await api.get(`/files/${fileId}/download`, {
     responseType: 'blob',
   })
+  // JFIF → JPG on save (user-facing naming only; stored bytes untouched)
+  const saveName = (name ?? 'file').replace(/\.(jfif|jpe)$/i, '.jpg')
   const url = URL.createObjectURL(res.data)
   const link = document.createElement('a')
   link.href = url
-  link.download = name ?? 'file'
+  link.download = saveName
   link.click()
   URL.revokeObjectURL(url)
 }

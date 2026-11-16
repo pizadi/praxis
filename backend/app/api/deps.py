@@ -123,10 +123,15 @@ async def save_upload_stream(file: UploadFile, original_name: str) -> dict:
     if size == 0:
         path.unlink(missing_ok=True)
         raise BusinessRuleError("Empty file", code="empty_file")
+    mime = mimetypes.guess_type(original_name)[0] or "application/octet-stream"
+    if Path(original_name).suffix.lower() in (".jfif", ".jpe"):
+        # JFIF IS JPEG (container header only); mimetypes lacks .jfif on Linux
+        # → would store octet-stream and break preview.
+        mime = "image/jpeg"
     return {
         "stored_filename": stored,
         "original_filename": original_name[:255],
-        "mime_type": (mimetypes.guess_type(original_name)[0] or "application/octet-stream"),
+        "mime_type": mime,
         "size_bytes": size,
     }
 

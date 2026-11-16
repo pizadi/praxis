@@ -34,6 +34,8 @@ import FileNotesExpanded from './FileNotesExpanded'
 const EXT_MIME: Record<string, string> = {
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
+  jfif: 'image/jpeg',
+  jpe: 'image/jpeg',
   png: 'image/png',
   gif: 'image/gif',
   webp: 'image/webp',
@@ -112,7 +114,16 @@ export default function FileDetailPane({ file }: { file: Attachment }) {
         const res = await api.get(`/files/${file.id}/download`, {
           responseType: 'blob',
         })
-        const objUrl = URL.createObjectURL(res.data)
+        let blob: Blob = res.data
+        const extMime = EXT_MIME[
+          file.original_filename?.split('.').pop()?.toLowerCase() ?? ''
+        ]
+        // old rows may carry a wrong stored mime (e.g. .jfif → octet-stream);
+        // rewrap so <img> renders — JFIF bytes are JPEG bytes, no conversion
+        if (kind === 'image' && !blob.type.startsWith('image/') && extMime) {
+          blob = blob.slice(0, blob.size, extMime)
+        }
+        const objUrl = URL.createObjectURL(blob)
         if (cancelled) {
           URL.revokeObjectURL(objUrl)
           return
@@ -129,7 +140,7 @@ export default function FileDetailPane({ file }: { file: Attachment }) {
       setUrl(null)
       setFailed(false)
     }
-  }, [file.id, file.stored_filename, kind])
+  }, [file.id, file.stored_filename, file.original_filename, kind])
 
   useEffect(() => {
     setScale(1)
