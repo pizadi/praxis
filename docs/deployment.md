@@ -17,7 +17,21 @@ docker compose up -d --build
 - The compose Postgres maps to host port **5434** (container-internal
   `db:5432`); a stray test container on 5432 can masquerade as the real DB —
   check `docker ps` first.
-- The api binds host port 8000, web port 80.
+- The api binds host port 8000, web ports 80 (HTTP) and 443 (HTTPS).
+
+## HTTPS
+
+- `web` serves both HTTP and HTTPS. On first start it generates a
+  self-signed certificate (`frontend/tls-cert.sh`) into the `certs` volume;
+  set `TLS_SAN` in `.env` to the Pi's LAN address/hostname first, e.g.
+  `TLS_SAN=DNS:praxis.local,IP:192.168.1.50`. Browsers warn once per
+  device until the certificate is trusted.
+- To regenerate (e.g. changed `TLS_SAN`): `docker compose rm -sf web`,
+  `docker volume rm praxis_certs`, `docker compose up -d web`. To use a
+  real certificate: copy `server.crt`/`server.key` into the volume and
+  restart `web`.
+- Keep `SESSION_COOKIE_SECURE=false` while HTTP is still served (Secure
+  cookies would break login over HTTP).
 
 ## Secrets
 

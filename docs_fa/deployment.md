@@ -17,7 +17,20 @@ docker compose up -d --build
 - Postgres پشت compose به پورت ۵۴۳۴ میزبان مپ است (درون شبکه `db:5432`)؛
   یک کانتینر تستِ جاافتاده روی 5432 می‌تواند خودش را دیتابیس اصلی جا بزند —
   اول `docker ps` را ببینید.
-- api پورت 8000 و web پورت ۸۰ میزبان را می‌گیرند.
+- api پورت 8000 و web پورت‌های ۸۰ (HTTP) و ۴۴۳ (HTTPS) میزبان را می‌گیرند.
+
+## HTTPS
+
+- `web` هم HTTP و هم HTTPS را سرو می‌کند. در اولین اجرا یک گواهی خودامضا
+  (`frontend/tls-cert.sh`) در حجم `certs` ساخته می‌شود؛ پیش از آن `TLS_SAN`
+  را در `.env` روی آدرس/نام Pi در شبکهٔ محلی بگذارید، مثلاً
+  `TLS_SAN=DNS:praxis.local,IP:192.168.1.50`. مرورگر تا اعتمادکردن به گواهی،
+  روی هر دستگاه یک بار هشدار می‌دهد.
+- ساخت دوباره (مثلاً پس از تغییر `TLS_SAN`): `docker compose rm -sf web`،
+  `docker volume rm praxis_certs`، `docker compose up -d web`. برای گواهی
+  واقعی: `server.crt`/`server.key` را در حجم کپی و `web` را ری‌استارت کنید.
+- تا وقتی HTTP هم سرو می‌شود `SESSION_COOKIE_SECURE=false` بماند (کوکی
+  Secure ورود روی HTTP را می‌شکند).
 
 ## رمزها
 
